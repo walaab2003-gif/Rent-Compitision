@@ -1,83 +1,49 @@
-# Rent Competition
+# Bahrain Houses Rent Competition
 
+End-to-end documentation for the Bahrain Houses Rent prediction project, covering data cleaning and feature engineering (`01_Data_Cleaning-COMP_3.ipynb`) as well as the cross-validation, gradient boosting, and blending workflow used for modeling.
 
-## project Overview:
+## Dataset & Exported Artifacts
 
-This repository documents the preparation stage of a machine learning regression project on Bahrain rental listings:
-- Training set (`train.csv`): `27,763` rows × `37` columns (includes target `rent`)
-- Test set (`test.csv`): `6,941` rows × `36` columns
-- Target variable: `rent`
+| File | Rows | Columns | Details |
+| :--- | :---: | :---: | :--- |
+| `train.csv` | 27,763 | 37 | Raw training listings including target `rent` |
+| `test.csv` | 6,941 | 36 | Raw test listings excluding `rent` |
+| `train_model_Ready.csv` | 27,763 | 29 | Processed training set with `0` missing values |
+| `test_model_Ready.csv` | 6,941 | 28 | Processed test set with `0` missing values |
+| `submission.csv` | 6,941 | 2 | Final submission (`Property_id`, `rent`) |
 
+## Data Cleaning & Feature Engineering
 
-## Workflow Summary:
+* **Column pruning**
+  * Dropped 100%-missing columns: `price_per_sqm`, `down_payment`, `completion_status`, and `floor_plans` (`37` → `33` columns in train).
+  * Dropped >70%-missing columns: `payment_methods`, `plot_size_sqm`, and `availability_date` (`33` → `30` columns in train).
+  * Dropped before export: `URL`, `title`, `description`, `location_full`, `agent_id`, `broker_id`, `listing_date`, `amenities`, `area`, and `offer`.
+* **Imputation**
+  * Filled `bedrooms` and `bathrooms` in train with their medians; filled `bedrooms` in test with the training median (`bathrooms` had `0` nulls in test).
+  * Filled status flags (`is_super_agent`, `is_featured`, `is_premium`, `is_verified`, `is_exclusive`) with `0`.
+  * Added `coords_was_missing` and imputed `latitude`/`longitude` hierarchically via training medians (`city` → `location` → global).
+  * Normalized whitespace and `"nan"`/`"None"` strings on categorical columns, then filled remaining non-ID text/object columns (excluding `Property_id`) with `"Unknown"`.
+* **Duplicates & outliers**
+  * Verified `0` exact full-row duplicates and `0` duplicate `Property_id` values in both train and test; retained `8,444` near-duplicates in train on `(property_type, bedrooms, bathrooms, area_sqm, city, area, rent)`.
+  * Target (`rent`) in train: min `50.0`, median `450.0`, mean `583.99`, std `474.48`, 99th percentile `1,800.0`, max `25,000.0` (`16` rows `> 5,000`, `6` rows `> 10,000`).
+  * Flagged `area_sqm < 15` in `area_bad` and imputed using training `property_type` medians (fallback: global training median), leaving `0` rows `< 15` in test (`13,742.0` max in the post-imputation summary).
+* **Engineered features**
+  * `listing_year`, `listing_month`, `desc_len`, `sea_view`, `amenities_count`, `bath_to_bed_ratio` (`bathrooms / (bedrooms + 1)`), and `sqm_per_room` (`area_sqm / (bedrooms + 1)`).
 
-1. Reading and Inspecting Data:
+## Modeling, Validation & Blending
 
-- Loaded `train.csv` and `test.csv` using `pandas`.
-  
-- Verified dataset shapes (`(27763, 37)` for train and `(6941, 36)` for test) and confirmed that `rent` is the only column present in `train.csv` and absent from `test.csv`.
-  
-- Inspected column data types (`str` and `float64`) and checked missing value counts and percentages across both datasets.
+* **Target transformation:** Models are trained on `log1p(rent)` and inverted back with `expm1`, with predictions clipped at `0` before generating `submission.csv`.
+* **Validation strategy:** 5-fold cross-validation (`KFold`) for out-of-fold (OOF) MAE evaluation and weight selection (avoiding overfitting blend weights to a single validation split).
+* **Model baselines & results**
 
+| Model | Recorded MAE | Notes |
+| :--- | :---: | :--- |
+| `RidgeCV` | ~132.50 | Linear baseline on raw `rent` |
+| `XGBRegressor` | 102.61 | 5-fold OOF MAE |
+| `LGBMRegressor` | 103.82 | 5-fold OOF MAE |
+| `CatBoostRegressor` | 106.82 | 5-fold OOF MAE |
+| Ensemble Blend (`0.65, 0.00, 0.35`) | 100.34 | Earlier single-split grid-search reference |
 
-2. Data Cleaning and Missing Value Handiling:
-
-- Processed `train` (`train_clean`) and `test` (`test_clean`) consistently while avoiding target leakage:
-  
-1. **Dropped 100% missing columns:**  Removed `price_per_sqm`, `down_payment`, `completion_status`, and `floor_plans` (`37` → `33` columns).
-   
-2. **Dropped >70% missing columns:** Removed `payment_methods`, `plot_size_sqm`, and `availability_date` (`33` → `30` columns in train; `29` in test).
-   
-3.**Imputed numeric & coordinate features:**
-  - Filled missing `bedrooms` and `bathrooms` using the median (`bedrooms` in test imputed using the training median).
-  - Filled missing `latitude` and `longitude` using the median (using the training median for test).
-    
-4. **Imputed binary flag columns:** Filled missing values in `is_super_agent`, `is_featured`, `is_premium`, `is_verified`, and `is_exclusive` with `0`.
-   
-5. **Imputed text/categorical columns:** Filled remaining missing object/string columns (except `Property_id`) with `"Unknown"`.
-   
-6. **Standardized text formatting:** Stripped leading/trailing whitespace across categorical columns (`property_type`, `offer`, `governorate`, `city`, `location`, `furnished`, `include_w_e`, `period`) and inspected key distributions (`offer`, `area`, `area_sqm`, `property_type`).
-
-3. Daplicate and Outlier Analysis:
-
-- **Duplicates:**
-  - Found `0` exact full-row duplicates and `0` duplicate `Property_id` values in both `train_clean` and `test_clean`.
-  - Identified `8,444` rows in `train_clean` matching on key property specs and rent (`property_type`, `bedrooms`, `bathrooms`, `area_sqm`, `city`, `area`, `rent`), representing distinct listings/units rather than exact duplicates.
-  - Kept duplicate-spec rows in `train_clean` and `test_clean` as-is during this stage (noting plans to handle/model repeated/duplicate-spec listings separately later).
-    
-- **Outliers:**
-  - Inspected extreme low and high values for `area_sqm` and `rent` (`rent` ranges from `50.0` to `25,000.0`, with a median of `450.0` and 99th percentile of `1,800.0`; `area_sqm` ranges from `1.0` to `5,000.0` in train and up to `13,742.0` in test).
-  - Filtered `train_clean` to `area_sqm >= 15`, reducing training rows from `27,763` to `27,553` (`210` rows removed), while keeping `test_clean` rows intact (`66` rows in `test_clean` have `area_sqm < 15`).
-
-
-4. Feature Engineering and Exporting Model Ready Data :
-
-
-Created engineered features on both `train_clean` and `test_clean`:
-- `amenities.count`: Count of comma-separated amenities (`0` when `amenities == "Unknown"`, otherwise `str.count(",") + 1`).
-- `bath_to_bed_ratio`: `bathrooms / (bedrooms + 1)`.
-- `sqm_per_room`: `area_sqm / (bedrooms + 1)`.
-
-Dropped unused/high-cardinality or text/ID columns (`URL`, `title`, `description`, `location_full`, `agent_id`, `broker_id`, `listing_date`, `amenities`, `area`, `offer`) to produce:
-- `train_model_ready.csv`: `(27553, 23)`
-- `test_model_ready.csv`: `(6941, 22)`
-
- 
-5. Exploratory Data Analysis (EDA):
-
-- **Target & feature distributions:** `rent` ranges from `50.0` to `25,000.0` with a median of `450.0`, a 99th percentile of `1,800.0`, and high right-skewness (`14.5` raw vs. `0.46` after `log1p`).
-  
-- **Key relationships & patterns:** *(Add your findings from plots/correlations here—e.g., how `rent` varies by `governorate`/`city`, `property_type`, `furnished`, `include_w_e`, `area_sqm`, and engineered features).*
-
-
-6. Modeling and Evaluation:
-   
-- **Train/Validation split:** Split `train_model_ready.csv` (`22` features, target `rent`) into `80%` training (`22,042` rows) and `20%` validation (`5,511` rows) using `train_test_split(..., test_size=0.2, random_state=42)`.
-  
-- **Target transformation:** Applied `log1p` to `rent` to stabilize variance and reduce skewness (`0.46`), converting predictions back with `expm1` when evaluating in original rent units.
-  
-- **Models & results:** *(Add your baseline, linear/regularized, or tree/boosting models and validation metrics—such as MAE, RMSE, or R²—once trained).*
-
-
-
-
+* **Caveats & leakage notes**
+  * `coord_maps` and `area_sqm` group medians are computed on `train_clean` prior to CV splitting, so treat this export as a competition baseline rather than strictly fold-isolated.
+  * Ensure test-set predictions are accumulated across all folds (`test_xgb`, `test_lgb`, `test_cb`) and verified for length, `Property_id` alignment, and absence of `NaN`/`inf` before saving `submission.csv`.
