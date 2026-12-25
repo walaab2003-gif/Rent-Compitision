@@ -1,6 +1,6 @@
 # Bahrain Houses Rent Competition
 
-End-to-end documentation for the Bahrain Houses Rent prediction project, covering data cleaning and feature engineering (`01_Data_Cleaning-COMP_3.ipynb`) as well as the cross-validation, gradient boosting, and blending workflow used for modeling.
+End-to-end documentation for the Bahrain Houses Rent prediction project, covering data cleaning and feature engineering (`01_Data_Cleaning-COMP.ipynb`) as well as the cross-validation, gradient boosting, and blending workflow used for modeling.
 
 ## Dataset & Exported Artifacts
 
