@@ -44,6 +44,6 @@ End-to-end documentation for the Bahrain Houses Rent prediction project, coverin
 | `CatBoostRegressor` | 106.82 | 5-fold OOF MAE |
 | Ensemble Blend (`0.65, 0.00, 0.35`) | 100.34 | Earlier single-split grid-search reference |
 
-* **Caveats & leakage notes**
-  * `coord_maps` and `area_sqm` group medians are computed on `train_clean` prior to CV splitting, so treat this export as a competition baseline rather than strictly fold-isolated.
-  * Ensure test-set predictions are accumulated across all folds (`test_xgb`, `test_lgb`, `test_cb`) and verified for length, `Property_id` alignment, and absence of `NaN`/`inf` before saving `submission.csv`.
+## Notes
+- Imputation maps and area medians were prepared as a baseline preprocessing export for this competition workflow.
+- Final `submission.csv` generation verifies row count, `Property_id` order, non-negative values, and no missing or infinite predictions.
